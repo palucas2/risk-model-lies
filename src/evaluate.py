@@ -110,3 +110,12 @@ def _row(model, level, period, returns, var):
         "christoffersen_p": cluster_test.p_value,
         "quantile_loss": quantile_loss(returns, var, level) if tested else np.nan,
     }
+
+
+def verdict(rate, level, p_value):
+    """One exceedance count in plain words (Kupiec at 5%)."""
+    if pd.isna(p_value):
+        return "Count only"
+    if p_value >= 0.05:
+        return "No clear failure"
+    return "Underestimates risk" if rate > 1 - level else "Too cautious"

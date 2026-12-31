@@ -66,6 +66,14 @@ def test_vix_stress_ignores_non_trading_days_and_refuses_gaps():
         evaluate.vix_stress(vix.iloc[:2], vix.index, threshold=25)
 
 
+@pytest.mark.parametrize(
+    "rate, p_value, expected",
+    [(0.038, 0.001, "Underestimates risk"), (0.007, 0.02, "Too cautious"), (0.013, 0.2, "No clear failure"), (0.1, np.nan, "Count only")],
+)
+def test_verdict_in_plain_words(rate, p_value, expected):
+    assert evaluate.verdict(rate, 0.99, p_value) == expected
+
+
 def test_evaluation_table():
     index = pd.bdate_range("2020-02-19", periods=6)
     returns = pd.Series([-0.03, 0.0, -0.03, 0.0, 0.0, 0.0], index=index)
