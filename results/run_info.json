@@ -1,0 +1,12 @@
+{
+  "first_return": "2004-11-19",
+  "first_forecast": "2006-11-14",
+  "last_date": "2026-12-30",
+  "forecast_days": 5062,
+  "garch_refits": 242,
+  "garch_failed_refits": 0,
+  "hmm_refits": 242,
+  "hmm_failed_refits": 0,
+  "hmm_fallback_days": 316,
+  "hmm_stress_days": 1110
+}
