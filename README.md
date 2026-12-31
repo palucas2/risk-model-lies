@@ -51,7 +51,8 @@ Period: 5,062 forecast days, 14 November 2006 to 30 December 2026. One model spe
 - All three models are exceeded too often in stressed markets (Kupiec p-value below 0.05).
 - GARCH is much better than the baseline under stress and on quantile loss.
 - Adding the HMM changes very little: one exceedance fewer than GARCH under stress.
-- The baseline has the total count closest to 1%, but its exceedances cluster in stressed markets.
+- Over all days, GARCH and HMM + GARCH are also exceeded too often (1.34%, Kupiec p = 0.02). The baseline is not rejected on the total (p = 0.052), but only because being too cautious when calm offsets its failures under stress.
+- Exceedances cluster for all three models (Christoffersen p-value below 0.05).
 
 ### Reference test: 100 simulated markets
 
@@ -64,7 +65,7 @@ Each market has 2,500 days with a known calm or stress regime, clustered volatil
 | C. HMM + GARCH | 1.15% | 3.15% | 18% |
 | True VaR | 0.95% | 1.40% | 0% |
 
-Here the HMM does not help. It names the right regime on 82% of days, while always answering "calm" would score 83%. It finds 60% of stress days and 49% of its stress alarms are right.
+Here the HMM does not help. It names the right regime on 82% of days, while always answering "calm" would score 83%. On average across markets, it finds 60% of stress days and 49% of its stress alarms are right. The true VaR is exceeded on 1.40% of stress days because it knows yesterday's regime but not today's, and those rows are picked by today's.
 
 Full tables, including 95% VaR, crisis windows and VIX thresholds of 20 and 30, are in [`results/`](results).
 
@@ -72,7 +73,7 @@ Full tables, including 95% VaR, crisis windows and VIX thresholds of 20 and 30, 
 
 - VaR says how often losses pass a level, not how large they are.
 - The HMM reacts after a shock, not before. Two regimes are a simplification.
-- Model C equals model B on 316 stress days between 2007 and 2011, where the regime had too little history.
+- Model C equals model B on 316 days that the HMM called stress (2007 to 2011), where the regime had too little history. That includes 253 of the 892 VIX stress days, which dilutes the comparison between B and C.
 - One default portfolio, chosen by the author, made of ETFs that still exist.
 - Few exceedances are expected at 99% under stress, so the tests have little power. With a VIX threshold of 30, model C is no longer rejected (9 exceedances in 450 days).
 - GARCH treats a large gain like a large loss.
