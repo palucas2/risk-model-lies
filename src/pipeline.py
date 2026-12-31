@@ -10,6 +10,15 @@ def var_column(model, level):
     return f"var_{model.lower()}_{level * 100:.0f}"
 
 
+def check_market(prices, vix):
+    """Refuse downloaded data that cannot be modelled or scored."""
+    if len(prices) <= var.WARMUP + 1:
+        raise ValueError(f"Only {len(prices)} days of prices; more than {var.WARMUP + 1} are needed")
+    missing = prices.index.difference(vix.index)
+    if len(missing):
+        raise ValueError(f"No VIX for {len(missing)} trading days")
+
+
 def build_daily(returns):
     """Daily table with the three VaR series, and facts about the run."""
     garch = var.garch_var(returns)

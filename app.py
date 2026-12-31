@@ -33,16 +33,18 @@ def load_results():
 def download_market():
     prices = data.clean_prices(data.download_close(data.TICKERS))
     vix = data.download_close([data.VIX_TICKER])[data.VIX_TICKER].dropna()
+    pipeline.check_market(prices, vix)
     return prices, vix
 
 
-@st.cache_data(show_spinner="Estimating the three models. This takes about a minute...")
-def compute(weights, _prices, _vix, source):
-    returns = data.portfolio_returns(_prices, dict(weights))
+# The prices are part of the cache key, so fresh data is never answered with old results.
+@st.cache_data(max_entries=20, show_spinner="Estimating the three models. This takes about a minute...")
+def compute(weights, prices, vix, source):
+    returns = data.portfolio_returns(prices, dict(weights))
     daily, _ = pipeline.build_daily(returns)
-    table = pipeline.score(daily, _vix)
-    if _vix is not None:
-        daily["vix_stress"] = evaluate.vix_stress(_vix, returns.index).astype("Int64")
+    table = pipeline.score(daily, vix)
+    if vix is not None:
+        daily["vix_stress"] = evaluate.vix_stress(vix, returns.index).astype("Int64")
     return daily.iloc[var.WARMUP :], table
 
 
@@ -54,13 +56,13 @@ def custom_results(weights):
     except Exception as error:  # any failure of the outside service leads to the same fallback
         prices, vix, source = data.load_sample(), None, "synthetic"
         st.warning(
-            f"Yahoo Finance did not answer ({type(error).__name__}). Everything below uses **synthetic sample "
+            f"Yahoo Finance data could not be used ({type(error).__name__}). Everything below uses **synthetic sample "
             "data**, not market data. There is no VIX for it, so there is no calm or stress split."
         )
     daily, table = compute(tuple(weights.items()), prices, vix, source)
     if source == "yahoo":
         st.info("Computed just now for your weights, with the same code as the saved results.")
-    return daily, table
+    return daily, table, source
 
 
 def choose_weights():
@@ -84,23 +86,27 @@ def pick(table, model, level, period):
     return None if rows.empty else rows.iloc[0]
 
 
-def headline(table, model, level):
+def headline(table, model, level, source):
     stress = pick(table, model, level, "stress")
     row, where = (stress, "In stressed markets") if stress is not None else (pick(table, model, level, "total"), "Over all days")
-    st.title(f"This model promised {1 - level:.0%} bad days. {where}, it got {row['rate']:.1%}.")
+    marker = " (synthetic data)" if source == "synthetic" else ""
+    st.title(f"This model promised {1 - level:.0%} bad days. {where}, it got {row['rate']:.1%}.{marker}")
     st.markdown(
         f"**{model}. {pipeline.MODEL_NAMES[model]}**, {int(row['exceedances'])} days worse than its VaR "
         f"out of {int(row['days']):,}, where it promised about {row['expected']:.0f}."
     )
 
 
-def limits(info):
+def limits(saved_daily):
+    fallback = saved_daily["hmm_fallback"] == 1
+    stress = saved_daily["vix_stress"] == 1
     st.warning(
         "**What this can't tell you**\n\n"
         "- VaR says how often losses go past a level, **not how large** they are.\n"
         "- Two regimes are a simplification. The HMM reacts **after** a shock, not before.\n"
         f"- Model C needs {var.MIN_REGIME_RESIDUALS} past days of a regime. On the default portfolio it equals model B "
-        f"on {info['hmm_fallback_days']} stress days, mostly around 2008.\n"
+        f"on {fallback.sum()} days the HMM called stress (mostly 2007 to 2011), including "
+        f"{(fallback & stress).sum()} of the {stress.sum()} VIX stress days.\n"
         "- One default portfolio, chosen by the author, made of ETFs that still exist.\n"
         "- At 99% there are few bad days under stress, so the tests have little power.\n"
         "- The VIX threshold of 25 is a choice. Results for 20 and 30 are further down.\n"
@@ -229,8 +235,12 @@ def simulation_section(summary, level):
     hmm = rows.iloc[0]
     st.markdown(
         f"The HMM names the right regime on **{hmm.hmm_accuracy:.0%}** of days. Always answering \"calm\" would score "
-        f"**{hmm.calm_share:.0%}**. It finds {hmm.hmm_recall:.0%} of stress days, and {hmm.hmm_precision:.0%} of its "
-        "stress alarms are right."
+        f"**{hmm.calm_share:.0%}**. On average across markets, it finds {hmm.hmm_recall:.0%} of stress days, and "
+        f"{hmm.hmm_precision:.0%} of its stress alarms are right."
+    )
+    st.caption(
+        "The true VaR is not exactly on target on stress days: it knows yesterday's regime but not today's, "
+        "and these rows are picked by today's."
     )
 
 
@@ -245,22 +255,23 @@ def main():
 
     top = st.container()
     if weights == data.DEFAULT_WEIGHTS:
-        daily, table = results["daily"], results["table"]
+        daily, table, source = results["daily"], results["table"], "saved"
     else:
-        daily, table = custom_results(weights)
+        daily, table, source = custom_results(weights)
 
     with top:
-        headline(table, model, level)
+        headline(table, model, level, source)
     mix = ", ".join(f"{ticker} {weight:.0%}" for ticker, weight in weights.items() if weight)
     st.caption(f"Portfolio: {mix}. Forecasts from {daily.index[0]:%d %b %Y} to {daily.index[-1]:%d %b %Y}.")
-    limits(results["info"])
+    limits(results["daily"])
 
     st.header("Returns against the three VaR")
     windows = ["All"] + [name for name, (first, last) in evaluate.CRISES.items() if len(daily.loc[first:last])]
     if "vix_stress" not in daily:
         windows = ["All"]  # synthetic dates are not the real crises
     window = st.radio("Zoom", windows, horizontal=True, format_func=lambda name: PERIOD_NAMES.get(name, name))
-    st.caption("A dot is a day worse than that model's VaR. Shaded days are stress days.")
+    shading = " Shaded days are stress days." if "vix_stress" in daily else ""
+    st.caption("A dot is a day worse than that model's VaR." + shading)
     chart(daily, level, window)
 
     st.header("Promised against observed")
@@ -270,9 +281,12 @@ def main():
 
     st.divider()
     st.caption(
-        "Adjusted prices from Yahoo Finance; VIX for evaluation only. No forecast uses data from its own day or later. "
+        ("Synthetic sample prices, not market data. " if source == "synthetic"
+         else "Adjusted prices from Yahoo Finance; VIX for evaluation only. ")
+        + "No forecast uses data from its own day or later. "
         "Code: https://github.com/palucas2/risk-model-lies"
     )
 
 
-main()
+if __name__ == "__main__":  # Streamlit runs the script under this name
+    main()

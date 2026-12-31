@@ -26,11 +26,20 @@ def _mixture_quantile(tail, probabilities):
     return brentq(excess, -1.0, 0.0, xtol=1e-12)
 
 
-def simulate_market(seed, days=DAYS):
-    """Returns, true regime and true VaR (knows the past, not today's regime)."""
+def random_inputs(seed, days=DAYS):
+    """The only randomness of a market: one shock and one regime draw per day."""
     rng = np.random.default_rng(seed)
     shocks = rng.standard_t(DOF, size=days) * SHOCK_SCALE
-    draws = rng.random(days)
+    return shocks, rng.random(days)
+
+
+def simulate_market(seed, days=DAYS):
+    return build_market(*random_inputs(seed, days))
+
+
+def build_market(shocks, draws):
+    """Returns, true regime and true VaR (knows the past, not today's regime)."""
+    days = len(shocks)
     states = np.zeros(days, dtype=int)
     variance = np.ones(days)
     for day in range(1, days):
